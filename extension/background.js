@@ -2,9 +2,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     
     const reviews = message.reviews.join(" ");
 
-    run(reviews).then((consensus) => {
-        sendResponse({consensus: consensus});
-    });
+    run(reviews).then(
+        consensus => sendResponse({ consensus }),
+        () => sendResponse({ consensus: null })
+    );
 
      return true;  
 });
