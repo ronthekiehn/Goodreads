@@ -1,7 +1,7 @@
 const EXTENSION_ORIGIN = 'chrome-extension://klpimcobgdoeidognoplffkaajjialid';
 const MAX_REVIEWS_LENGTH = 50000;
 const BASELINE_MODEL = 'gemini-3.1-flash-lite';
-const HYDROGEN_MODEL = 'gemini-4-hydrogen';
+const FLASH_LITE_MODEL = 'gemini-3.5-flash-lite';
 
 function upstreamMetadata(error, model) {
     const providerStatus = Number.isInteger(error?.status) && error.status >= 400 &&
@@ -48,16 +48,15 @@ export default async function handler(req, res) {
 
     const prompt = `Write a concise Goodreads review consensus based on the reviews below. Use 45 to 65 words total, with 65 words as a hard maximum. Prefer 2 sentences and never exceed 3. Begin with "Readers said" and focus only on the strongest points of agreement or disagreement. Do not include a title, bullets, or lengthy examples. Reviews: ${reviews}`;
 
-    const model = process.env.GEMINI_SUMMARY_MODEL === HYDROGEN_MODEL
-        ? HYDROGEN_MODEL : BASELINE_MODEL;
+    const model = process.env.GEMINI_SUMMARY_MODEL === FLASH_LITE_MODEL
+        ? FLASH_LITE_MODEL : BASELINE_MODEL;
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) return res.status(503).json({ error: 'Gemini is not configured', model });
 
-    // Reasoning shares the generation budget. Keep the prompt's 65-word answer
-    // limit, but leave room for Hydrogen to reason before emitting the answer.
-    const generationConfig = model === HYDROGEN_MODEL
-        ? { maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: 'LOW' } }
-        : { maxOutputTokens: 128 };
+    const generationConfig = {
+        maxOutputTokens: 256,
+        thinkingConfig: { thinkingLevel: 'MINIMAL' },
+    };
     const safetySettings = ['HARASSMENT', 'HATE_SPEECH', 'SEXUALLY_EXPLICIT',
         'DANGEROUS_CONTENT'].map(category => ({
         category: 'HARM_CATEGORY_' + category, threshold: 'BLOCK_NONE',

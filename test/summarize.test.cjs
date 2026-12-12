@@ -95,7 +95,7 @@ test('no answer text cannot become a successful summary', async () => {
     assert.equal(body.error, 'Gemini returned no complete summary');
 });
 
-test('Hydrogen request budgets for thinking and keeps credentials out of the URL', async () => {
+test('Flash-Lite request uses near-off thinking and keeps credentials out of the URL', async () => {
     let request;
     const result = await summarize(async (url, options) => {
         request = { url, options };
@@ -103,12 +103,12 @@ test('Hydrogen request budgets for thinking and keeps credentials out of the URL
             { thought: true, text: 'reasoning' },
             { text: 'Readers said the cast was compelling but the pacing was uneven.' },
         ] } }] } };
-    }, 'gemini-4-hydrogen');
+    }, 'gemini-3.5-flash-lite');
     assert.equal(result.status, 200);
-    assert.equal(request.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent');
+    assert.equal(request.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
     assert.equal(request.options.headers['x-goog-api-key'], 'synthetic-key');
     assert.equal(request.options.redirect, 'error');
     assert.deepEqual(JSON.parse(request.options.body).generationConfig, {
-        maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: 'LOW' },
+        maxOutputTokens: 256, thinkingConfig: { thinkingLevel: 'MINIMAL' },
     });
 });
