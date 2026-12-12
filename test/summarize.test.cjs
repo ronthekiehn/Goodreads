@@ -7,18 +7,24 @@ const vm = require('node:vm');
 const source = readFileSync(join(__dirname, '../api/summarize.js'), 'utf8')
     .replace('export default async function handler', 'module.exports = async function handler');
 
-async function summarize(generateContent) {
+async function summarize(generateContent, model) {
     const logs = [];
     const module = {};
     vm.runInNewContext(source, {
         module,
-        process: { env: { GEMINI_API_KEY: 'synthetic-key' } },
+        process: { env: { GEMINI_API_KEY: 'synthetic-key', GEMINI_SUMMARY_MODEL: model } },
         console: { warn: (...args) => logs.push(args) },
-        require: () => ({
-            GoogleGenerativeAI: class { getGenerativeModel() { return { generateContent }; } },
-            HarmCategory: {},
-            HarmBlockThreshold: {},
-        }),
+        AbortSignal,
+        async fetch(url, options) {
+            try {
+                const { response } = await generateContent(url, options);
+                return { ok: true, async json() { return response; } };
+            } catch (error) {
+                return { ok: false, status: error.status, async json() {
+                    return { error: { details: error.errorDetails } };
+                } };
+            }
+        },
     });
     const res = {
         status(status) { this.code = status; return this; },
@@ -87,4 +93,22 @@ test('no answer text cannot become a successful summary', async () => {
     }] } }));
     assert.equal(status, 502);
     assert.equal(body.error, 'Gemini returned no complete summary');
+});
+
+test('Hydrogen request budgets for thinking and keeps credentials out of the URL', async () => {
+    let request;
+    const result = await summarize(async (url, options) => {
+        request = { url, options };
+        return { response: { candidates: [{ finishReason: 'STOP', content: { parts: [
+            { thought: true, text: 'reasoning' },
+            { text: 'Readers said the cast was compelling but the pacing was uneven.' },
+        ] } }] } };
+    }, 'gemini-4-hydrogen');
+    assert.equal(result.status, 200);
+    assert.equal(request.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent');
+    assert.equal(request.options.headers['x-goog-api-key'], 'synthetic-key');
+    assert.equal(request.options.redirect, 'error');
+    assert.deepEqual(JSON.parse(request.options.body).generationConfig, {
+        maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: 'LOW' },
+    });
 });
