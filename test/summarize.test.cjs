@@ -51,7 +51,7 @@ test('429 reports only allowlisted diagnostics including a zero quota', async ()
             ],
         });
     });
-    const diagnostics = { model: 'gemini-3.1-flash-lite', providerStatus: 429,
+    const diagnostics = { model: 'gemini-3.5-flash-lite', providerStatus: 429,
         retryAfterSeconds: 9.5, quotaLimits: [0] };
     assert.deepEqual(result, {
         status: 429, body: { error: 'Gemini quota or rate limit reached', ...diagnostics },
@@ -103,12 +103,12 @@ test('Flash-Lite request uses near-off thinking and keeps credentials out of the
             { thought: true, text: 'reasoning' },
             { text: 'Readers said the cast was compelling but the pacing was uneven.' },
         ] } }] } };
-    }, 'gemini-3.5-flash-lite');
+    });
     assert.equal(result.status, 200);
     assert.equal(request.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
     assert.equal(request.options.headers['x-goog-api-key'], 'synthetic-key');
     assert.equal(request.options.redirect, 'error');
     assert.deepEqual(JSON.parse(request.options.body).generationConfig, {
-        maxOutputTokens: 256, thinkingConfig: { thinkingLevel: 'MINIMAL' },
+        maxOutputTokens: 512, thinkingConfig: { thinkingLevel: 'MINIMAL' },
     });
 });
