@@ -52,50 +52,40 @@ async function main(){
     }
 
 
-    // Get reviews
-    let reviews = await getReviews();
-    // Sanitize and filter reviews (for gemini)
-    const englishRegex = /^[A-Za-z0-9.,!?;:'"(){}\[\]\s-]*$/;
-    reviews = reviews.map(str => sanitizeText(str)) // Sanitize each string
-    .filter(str => englishRegex.test(str));
+    const reviews = await getReviews();
+    if (reviews.length === 0) {
+        normalText.innerText = 'No community reviews available to summarize.';
+        return;
+    }
 
-    // Send reviews to background for processing
-    chrome.runtime.sendMessage({reviews: reviews}, function(response) {
+    chrome.runtime.sendMessage({ reviews }, function(response) {
+        if (chrome.runtime.lastError || typeof response?.consensus !== 'string' ||
+            !response.consensus.trim()) {
+            normalText.innerText = 'Review consensus unavailable.';
+            return;
+        }
         normalText.innerText = response.consensus;
     });
 }
 
-async function getReviews(){
-    await sleep(1000); // Wait for the reviews to load
-
-    // Find the starting point for community reviews
-    const communityReviewsStart = document.querySelector('#CommunityReviews');
-    if (!communityReviewsStart) {
+async function getReviews() {
+    const maxAttempts = 5;
+    const englishRegex = /^[A-Za-z0-9.,!?;:'"(){}\[\]\s-]*$/;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
         await sleep(1000);
+        const start = document.querySelector('#CommunityReviews');
+        const reviews = [];
+        for (let element = start?.nextElementSibling; element; element = element.nextElementSibling) {
+            for (const review of element.querySelectorAll('.ReviewText__content .TruncatedContent__text .Formatted')) {
+                const text = sanitizeText(review.innerText).trim();
+                if (text && englishRegex.test(text)) reviews.push(text);
+            }
+        }
+        if (reviews.length) return reviews;
     }
-
-    // Get all elements after the community reviews section
-    let currentElement = communityReviewsStart.nextElementSibling;
-    const reviews = [];
-
-    // Traverse the DOM until we run out of siblings or reach the end of the review section
-    while (currentElement) {
-        const reviewTexts = Array.from(currentElement.querySelectorAll('.ReviewText__content .TruncatedContent__text .Formatted'))
-            .map(el => el.innerText.trim());
-
-        reviews.push(...reviewTexts);
-
-        currentElement = currentElement.nextElementSibling;
-    }
-
-    // If no reviews were found, wait and retry
-    if (reviews.length === 0) {
-        await sleep(1000);
-        return await getReviews();
-    }
-    return reviews;
+    return [];
 }
 
 function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
-  }
+}
