@@ -2,6 +2,29 @@ const { GoogleGenerativeAI, HarmBlockThreshold, HarmCategory } = require("@googl
 
 const EXTENSION_ORIGIN = 'chrome-extension://klpimcobgdoeidognoplffkaajjialid';
 const MAX_REVIEWS_LENGTH = 50000;
+const MODEL = 'gemini-3.1-flash-lite';
+
+function upstreamMetadata(error) {
+    const providerStatus = Number.isInteger(error?.status) && error.status >= 400 &&
+        error.status <= 599 ? error.status : null;
+    const metadata = { model: MODEL, providerStatus };
+    if (providerStatus !== 429 || !Array.isArray(error.errorDetails)) return metadata;
+    for (const detail of error.errorDetails) {
+        if (detail?.['@type'] === 'type.googleapis.com/google.rpc.RetryInfo' &&
+            typeof detail.retryDelay === 'string' &&
+            /^[0-9]{1,8}(?:\.[0-9]{1,9})?s$/.test(detail.retryDelay)) {
+            metadata.retryAfterSeconds = Number(detail.retryDelay.slice(0, -1));
+        }
+        if (detail?.['@type'] === 'type.googleapis.com/google.rpc.QuotaFailure' &&
+            Array.isArray(detail.violations)) {
+            const limits = detail.violations.slice(0, 10).map(v => v?.quotaValue)
+                .filter(value => (typeof value === 'number' || typeof value === 'string') &&
+                    /^[0-9]{1,12}$/.test(String(value))).map(Number);
+            if (limits.length) metadata.quotaLimits = [...new Set(limits)];
+        }
+    }
+    return metadata;
+}
 
 export default async function handler(req, res) {
     const origin = req.headers.origin;
@@ -50,21 +73,35 @@ export default async function handler(req, res) {
         },
       ]
       const model = genAI.getGenerativeModel({
-        model: 'gemini-3.1-flash-lite',
+        model: MODEL,
         safetySettings,
         generationConfig: {
           maxOutputTokens: 128,
         },
       });
+    let response;
     try {
-        const result = await model.generateContent(prompt,
-            
-        );
-        const response = await result.response;
-        const text = await response.text();
-        res.status(200).json({ text: text });
+        ({ response } = await model.generateContent(prompt));
+        response = await response;
     } catch (error) {
-        console.error('Error generating content:', error);
-        res.status(500).json({ error: 'Failed to generate content' });
+        const metadata = upstreamMetadata(error);
+        const limited = metadata.providerStatus === 429;
+        console.warn('Gemini summary failed', metadata);
+        return res.status(limited ? 429 : 502).json({
+            error: limited ? 'Gemini quota or rate limit reached' : 'Gemini request failed',
+            ...metadata,
+        });
     }
+
+    const candidate = response?.candidates?.[0];
+    if (candidate?.finishReason === 'MAX_TOKENS') {
+        return res.status(502).json({ error: 'Gemini summary truncated', model: MODEL });
+    }
+    const parts = candidate?.content?.parts;
+    const text = Array.isArray(parts) ? parts.filter(part => !part?.thought &&
+        typeof part?.text === 'string').map(part => part.text).join('').trim() : '';
+    if (candidate?.finishReason !== 'STOP' || !text) {
+        return res.status(502).json({ error: 'Gemini returned no complete summary', model: MODEL });
+    }
+    return res.status(200).json({ text });
 }
